@@ -32,6 +32,7 @@ module branch_tb;
 
   alu u_alu(
       .ALUctl(alu_ctl),
+      .WordOp(1'b0),
       .A(A),
       .B(B),
       .ALUOut(alu_out),
@@ -41,13 +42,19 @@ module branch_tb;
   control_unit u_control_unit(
       .opcode(opcode),
       .funct3(funct3),
+      .funct7(funct7),
       .Branch(branch),
+      .Jump(),
+      .JumpReg(),
       .MemRead(mem_read),
       .MemtoReg(mem_to_reg),
       .ALUOp(control_alu_op),
       .MemWrite(mem_write),
       .ALUSrc(alu_src),
-      .RegWrite(reg_write)
+      .ALUSrcA(),
+      .WordOp(),
+      .RegWrite(reg_write),
+      .Halt()
   );
 
   and_gate u_and(

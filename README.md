@@ -8,7 +8,7 @@ unidad de control, ALU, banco de registros y memorias de instrucciones y datos.
 ![Verilog](https://img.shields.io/badge/HDL-Verilog-1f6feb)
 ![ISA](https://img.shields.io/badge/ISA-RISC--V%20RV64I-4c8bf5)
 ![Arquitectura](https://img.shields.io/badge/arquitectura-single--cycle-8250df)
-![Estado](https://img.shields.io/badge/estado-en%20desarrollo-orange)
+![Estado](https://img.shields.io/badge/estado-RV64I%20completo-brightgreen)
 
 <img src="docs/images/riscv-single-cycle-datapath.png" alt="Datapath monociclo RISC-V modificado" width="900">
 
@@ -32,10 +32,25 @@ datapath.
 
 ## Microarquitectura
 
-La imagen superior muestra la versión modificada de la microarquitectura que se
-está implementando. Además del datapath base, incorpora la señal
-`BranchTaken` y la lógica de condición necesaria para los branches, junto con el
-camino de control para `addi`, `andi` y `ori`.
+La imagen superior muestra el datapath completo durante la ejecución de un
+branch: en negro, los caminos de datos activos; en gris, los inactivos; y en
+azul, las señales de control. Sobre el datapath del libro se agregan la señal
+`BranchTaken`, con la condición de branch ya evaluada, y los siguientes
+elementos:
+
+| Elemento | Señal de control | Uso |
+|---|---|---|
+| Muxes en la entrada A de la ALU | `ALUSrcA` | `PC` para `auipc` y cero para `lui` |
+| OR con la salida de la compuerta AND | `Jump` | `jal` reutiliza el sumador `PC + inmediato` |
+| Mux después del mux del PC | `JumpReg` | Destino de `jalr`, calculado por la ALU |
+| Mux después del writeback | `Jump` | Guarda `PC + 4` en `rd` |
+| Modo de 32 bits de la ALU | `WordOp` | Instrucciones `*w` |
+| `funct3` hacia la memoria de datos | — | Tamaño y extensión de loads y stores |
+| Retención del PC | `Halt` | `ecall`, `ebreak` e instrucciones no soportadas |
+
+La figura simplifica dos detalles del RTL: el mux de tres entradas de `ALUSrcA`
+se implementa con dos `mux2_1` en cascada, y `Halt` también bloquea las
+escrituras y se activa con un salto no alineado.
 
 El flujo principal es:
 
@@ -45,17 +60,35 @@ El flujo principal es:
 4. `ImmGen` genera y extiende el inmediato cuando la instrucción lo requiere.
 5. La ALU calcula una operación, una dirección efectiva o la comparación de
    un branch.
-6. La memoria de datos y el mux de writeback completan `ld` y `sd`.
-7. `Branch AND BranchTaken` selecciona entre `PC + 4` y el destino del branch.
+6. La memoria de datos y el mux de writeback completan los loads y stores.
+7. `(Branch AND BranchTaken) OR Jump` selecciona entre `PC + 4` y el destino del
+   salto; en `jalr` el destino proviene de la ALU.
 
 ## Instrucciones implementadas
 
 | Clase | Instrucciones | Función principal |
 |---|---|---|
 | R-type | `add`, `sub`, `and`, `or`, `xor`, `sll`, `srl`, `sra`, `slt`, `sltu` | Operaciones entre dos registros |
-| I-type | `ld`, `addi`, `andi`, `ori`, `xori`, `slli`, `srli`, `srai`, `slti`, `sltiu` | Lectura de memoria u operación con inmediato |
-| S-type | `sd` | Cálculo de dirección y escritura de un doubleword |
+| R-type de 32 bits | `addw`, `subw`, `sllw`, `srlw`, `sraw` | Operaciones de 32 bits con resultado extendido en signo |
+| I-type | `addi`, `andi`, `ori`, `xori`, `slli`, `srli`, `srai`, `slti`, `sltiu` | Operación con inmediato |
+| I-type de 32 bits | `addiw`, `slliw`, `srliw`, `sraiw` | Operación de 32 bits con inmediato |
+| Loads | `lb`, `lh`, `lw`, `ld`, `lbu`, `lhu`, `lwu` | Lectura de 1, 2, 4 u 8 bytes con extensión de signo o ceros |
+| S-type | `sb`, `sh`, `sw`, `sd` | Escritura de 1, 2, 4 u 8 bytes |
 | B-type | `beq`, `bne`, `blt`, `bge`, `bltu`, `bgeu` | Branch relativo según comparación signed o unsigned |
+| U-type | `lui`, `auipc` | Inmediato de 20 bits en la parte alta, solo o sumado al PC |
+| Saltos | `jal`, `jalr` | Salto incondicional con dirección de retorno en `rd` |
+| Sistema | `fence`, `ecall`, `ebreak` | `fence` actúa como `nop`; `ecall` y `ebreak` detienen el core |
+
+### Detención del core
+
+Este core no tiene CSRs ni manejo de excepciones. Cuando una instrucción
+requeriría una excepción, el PC se queda en ella, no se modifican registros ni
+memoria y la salida `core_halt` permanece en 1 hasta el siguiente reset. Ocurre
+con:
+
+- `ecall` y `ebreak`.
+- Codificaciones que no pertenecen a RV64I (por ejemplo, `mul` o `csrrw`).
+- Saltos a una dirección que no es múltiplo de 4.
 
 ## Pseudo-instrucciones
 
@@ -68,6 +101,9 @@ las convierte en instrucciones reales que el core ya puede ejecutar:
 | `mv rd, rs1` | `add rd, rs1, x0` |
 | `neg rd, rs1` | `sub rd, x0, rs1` |
 | `beqz rs1, etiqueta` | `beq rs1, x0, etiqueta` |
+| `j etiqueta` | `jal x0, etiqueta` |
+| `ret` | `jalr x0, 0(x1)` |
+| `sext.w rd, rs1` | `addiw rd, rs1, 0` |
 
 ## Estructura del proyecto
 
@@ -93,6 +129,7 @@ docs/
 └── chapter4_single_cycle_notes.md
 
 testbench/
+├── core_tb.v        # Pruebas de todas las instrucciones en el core completo
 └── branch_tb.v      # Pruebas de condiciones de branch y PCSrc
 ```
 
@@ -104,21 +141,30 @@ Para comprobar la sintaxis del RTL con Icarus Verilog:
 iverilog -g2012 -Wall -s core -o /tmp/riscv_core.vvp rtl/*.v
 ```
 
-La memoria de instrucciones contiene una secuencia inicial de prueba con
-`sd`, `ld`, `add`, `sub`, `and`, `or`, `addi`, `andi`, `ori`, `xor`, `sll`,
-`srl`, `sra`, `slt`, `sltu`, `xori`, `slli`, `srli`, `srai`, `slti`, `sltiu`,
-`bne` y `beq`.
+Para ejecutar los testbenches:
+
+```bash
+iverilog -g2012 -s core_tb -o /tmp/core_tb.vvp rtl/*.v testbench/core_tb.v
+vvp /tmp/core_tb.vvp
+
+iverilog -g2012 -s branch_tb -o /tmp/branch_tb.vvp rtl/*.v testbench/branch_tb.v
+vvp /tmp/branch_tb.vvp
+```
+
+La memoria de instrucciones contiene un programa de demostración que recorre
+las distintas clases de instrucciones y termina con `ebreak`. `core_tb.v` lo
+ejecuta y comprueba el valor final de los registros.
 
 ## Estado actual
 
-- Datapath monociclo conectado.
-- Control principal para `ld`, `sd`, `add`, `sub`, `and`, `or`, `addi`, `andi`,
-  `ori`, `xor`, `sll`, `srl`, `sra`, `slt`, `sltu`, `xori`, `slli`, `srli`,
-  `srai`, `slti`, `sltiu`, `beq`, `bne`, `blt`, `bge`, `bltu` y `bgeu`.
+- Conjunto base RV64I completo, sin extensiones, CSRs ni excepciones.
 - Lectura combinacional de registros y memoria de datos.
 - Escritura sincronizada del PC, registros y memoria de datos.
-- Testbench general pendiente de desarrollo; las condiciones de branch ya
-  tienen pruebas funcionales en `testbench/branch_tb.v`.
+- PC de 32 bits, 256 instrucciones y 2 KiB de datos. Las memorias solo
+  decodifican los bits inferiores, por lo que su contenido se repite fuera de
+  ese rango.
+- Loads y stores no alineados soportados por la memoria de datos.
+- Cada instrucción tiene pruebas funcionales en `testbench/core_tb.v`.
 
 ## Fuente de la arquitectura
 

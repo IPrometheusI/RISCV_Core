@@ -14,12 +14,12 @@ El subconjunto de RISC-V que implementa el diseño monociclo del libro es:
 - Instrucciones aritmético-lógicas: `add`, `sub`, `and`, `or`
 - Salto condicional: `beq` (branch if equal)
 
-El proyecto extiende este subconjunto con `addi`, `andi`, `ori`, `bne`, `xor`,
-`sll`, `srl`, `sra`, `slt`, `sltu`, `xori`, `slli`, `srli`, `srai`, `slti` y
-`sltiu`. Estas extensiones reutilizan las rutas existentes del datapath: el
-formato I-type y el mux del inmediato para las operaciones inmediatas, las
-entradas existentes de la ALU para las operaciones R-type y el mismo cálculo
-de destino de branch para `bne`, cambiando únicamente la condición de igualdad.
+El proyecto extiende este subconjunto hasta completar RV64I. Las operaciones
+R-type e I-type y los branches adicionales reutilizan las rutas del libro: solo
+cambian la operación de la ALU y la condición evaluada. En lugar de `Zero`, la
+ALU entrega `BranchTaken`, ya resuelta para los seis branches. `lui`, `auipc`,
+`jal`, `jalr`, las operaciones `*w` y los accesos de 1, 2 y 4 bytes requieren
+los caminos adicionales descritos en el `README.md`.
 
 Toda instrucción comparte los dos primeros pasos:
 
@@ -273,18 +273,18 @@ El ciclo de reloj debe ser lo suficientemente largo para la instrucción más le
 
 ## Mapeo a los módulos RTL de este proyecto (`rtl/`)
 
-| Módulo del libro | Archivo actual | Estado |
+| Módulo del libro | Archivo actual | Diferencias con el libro |
 |---|---|---|
-| Program counter | `rtl/pc.v` | vacío (stub) |
-| Instruction memory | `rtl/inst_mem.v` | vacío (stub) |
-| Register file | `rtl/file_register.v` | vacío (stub) |
-| ALU | `rtl/alu.v` | vacío (stub) |
-| ALU control | `rtl/alu_control.v` | vacío (stub) |
-| Immediate generation unit | `rtl/imm_gen.v` | vacío (stub) |
-| Data memory | `rtl/data_mem.v` | vacío (stub) |
-| Multiplexor 2:1 (ALUSrc / MemtoReg / PCSrc) | `rtl/mux2_1.v` | vacío (stub), se instancia 3 veces |
-| **Adder** (`PC+4` y branch target) | — | **falta** (`adder.v` / `add.v`) |
-| **Control unit** (control principal, decodifica opcode) | — | **falta** (`control.v`) |
-| **AND gate** (`Branch` AND `Zero` → `PCSrc`) | — | falta (trivial, puede ir inline en el top) |
-| **Top-level datapath** (conecta todo, Fig. 4.17) | — | **falta** (`datapath.v` / `riscv_core.v` / `cpu.v`) |
-| `testbench/` | (vacío) | sin testbenches todavía |
+| Program counter | `rtl/pc.v` | 32 bits en lugar de 64 |
+| Instruction memory | `rtl/inst_mem.v` | — |
+| Register file | `rtl/file_register.v` | — |
+| ALU | `rtl/alu.v` | `BranchTaken` en lugar de `Zero`; modo de 32 bits (`WordOp`) |
+| ALU control | `rtl/alu_control.v` | `ALUOp=01` selecciona la condición de branch; `ALUOp=11`, las operaciones inmediatas |
+| Immediate generation unit | `rtl/imm_gen.v` | Agrega los formatos U y J; incluye el desplazamiento de 1 bit |
+| Data memory | `rtl/data_mem.v` | Accesos de 1, 2, 4 y 8 bytes según `funct3` |
+| Multiplexor 2:1 | `rtl/mux2_1.v` | Se instancia 7 veces: `PCSrc`, `ALUSrc`, `MemtoReg`, `JumpReg`, enlace `PC+4` y dos para `ALUSrcA` |
+| Adder (`PC+4` y branch target) | `rtl/adder.v` | El segundo sumador también calcula el destino de `jal` |
+| Control unit | `rtl/control_unit.v` | También usa `funct3` y `funct7` para validar la codificación |
+| AND gate (`Branch` AND `BranchTaken`) | `rtl/riscv_core.v` (`and_gate`) | Su salida se combina con `Jump` mediante OR |
+| Top-level datapath (Fig. 4.17) | `rtl/riscv_core.v` (`core`) | Agrega la salida `core_halt` |
+| — | `testbench/` | `core_tb.v` (core completo) y `branch_tb.v` (condiciones de branch) |

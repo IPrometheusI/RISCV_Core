@@ -4,7 +4,7 @@
 //
 //  Controla las operaciones de la ALU en el core RISCV
 //
-//  2 entradas de 4 bits y 1 salida de 4 bits
+//  Combina ALUOp, funct7 y funct3 en una salida de control de 4 bits
 //
 ////////////////////////////////////////////////////////////////////////////////////
 
@@ -47,19 +47,17 @@ module alu_control (ALUOp, Funct7, Funct3, ALUctl);
         endcase
       end
       2'b11: begin
-        // Operaciones inmediatas soportadas. En este formato funct7
-        // pertenece al inmediato, por lo que solo se usa funct3.
+        // Operaciones inmediatas. En este formato funct7 pertenece al
+        // inmediato, por lo que solo se usa funct3. La excepción son los
+        // desplazamientos a la derecha: el bit 30 distingue srai de srli. El
+        // bit 25 es shamt[5] y no interviene en la selección.
         case (Funct3)
           3'b000: ALUctl = 4'b0010; // ADDI
-          3'b001: begin
-            ALUctl = (Funct7 == 7'b0000000) ? 4'b0100 : 4'b0000; // SLLI
-          end
+          3'b001: ALUctl = 4'b0100; // SLLI
           3'b010: ALUctl = 4'b1000; // SLTI
           3'b011: ALUctl = 4'b1001; // SLTIU
           3'b100: ALUctl = 4'b0011; // XORI
-          3'b101: begin
-            ALUctl = (Funct7 == 7'b0100000) ? 4'b0111 : 4'b0101; // SRAI/SRLI
-          end
+          3'b101: ALUctl = Funct7[5] ? 4'b0111 : 4'b0101; // SRAI/SRLI
           3'b111: ALUctl = 4'b0000; // ANDI
           3'b110: ALUctl = 4'b0001; // ORI
           default: ALUctl = 4'b0000; // Operación inmediata no soportada
