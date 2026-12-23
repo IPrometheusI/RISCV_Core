@@ -9,6 +9,7 @@ unidad de control, ALU, banco de registros y memorias de instrucciones y datos.
 ![ISA](https://img.shields.io/badge/ISA-RISC--V%20RV64I-4c8bf5)
 ![Arquitectura](https://img.shields.io/badge/arquitectura-single--cycle-8250df)
 ![Estado](https://img.shields.io/badge/estado-RV64I%20completo-brightgreen)
+[![Licencia](https://img.shields.io/badge/licencia-MIT-lightgrey)](LICENSE)
 
 <img src="docs/images/riscv-single-cycle-datapath.png" alt="Datapath monociclo RISC-V modificado" width="900">
 
@@ -178,3 +179,11 @@ El libro se utiliza como referencia de diseño.
 ## Autor
 
 - [IPrometheusI](https://github.com/IPrometheusI)
+
+## Licencia
+
+El RTL y los testbenches se distribuyen bajo la [licencia MIT](LICENSE).
+
+Las notas y la figura de `docs/` están basadas en el libro de Patterson y
+Hennessy citado arriba. Los derechos sobre el material original pertenecen a sus
+titulares y no quedan cubiertos por esta licencia.
